@@ -22,6 +22,7 @@ from flask_login import LoginManager, UserMixin, login_user, logout_user, login_
 from sqlalchemy import inspect, text
 from werkzeug.security import generate_password_hash, check_password_hash
 import json
+import re
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.dirname(BASE_DIR)
@@ -41,7 +42,7 @@ if not db_url and use_mysql:
     mysql_password = os.environ.get('MYSQL_PASSWORD', '')
     mysql_host = os.environ.get('MYSQL_HOST', '127.0.0.1')
     mysql_port = os.environ.get('MYSQL_PORT', '3306')
-    mysql_db = os.environ.get('MYSQL_DB', 'cookbook')
+    mysql_db = os.environ.get('MYSQL_DB', 'Mycookbook_db')
     try:
         import pymysql
         conn = pymysql.connect(host=mysql_host, user=mysql_user, password=mysql_password, port=int(mysql_port), autocommit=True)
@@ -57,9 +58,21 @@ app.config['UPLOAD_FOLDER'] = os.path.join(STATIC_DIR, 'uploads')
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
 
+# Thông tin ngân hàng sàn (QR thanh toán)
+PLATFORM_BANK_NAME = "Techcombank"
+PLATFORM_ACCOUNT_NUMBER = "19037587567019"
+PLATFORM_ACCOUNT_NAME = "Nguyen Thi Huong Giang"
+# Link QR code sàn (bạn có thể upload ảnh QR lên static)
+PLATFORM_QR_IMAGE = "/static/img/qr_san.png"
+
+# Tỷ lệ phí sàn mặc định (%)
+DEFAULT_PLATFORM_FEE_PERCENT = 10
+
 # Create upload directories if they don't exist
 os.makedirs(os.path.join(app.config['UPLOAD_FOLDER'], 'profiles'), exist_ok=True)
 os.makedirs(os.path.join(app.config['UPLOAD_FOLDER'], 'recipes'), exist_ok=True)
+os.makedirs(os.path.join(app.config['UPLOAD_FOLDER'], 'combos'), exist_ok=True)
+os.makedirs(os.path.join(app.config['UPLOAD_FOLDER'], 'logos'), exist_ok=True)
 os.makedirs(DATA_DIR, exist_ok=True)
 
 def allowed_file(filename):
@@ -238,11 +251,98 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(120), nullable=False)
     profile_picture = db.Column(db.String(200), default='')
-    bio = db.Column(db.String(500), default='Food enthusiast & Home cook')
+    bio = db.Column(db.String(500), default='Beauty enthusiast')
     is_admin = db.Column(db.Boolean, nullable=False, default=False)
     is_online = db.Column(db.Boolean, default=False)
     # TẠM THỜI BỎ created_at
 
+class Combo(db.Model):
+    """Model cho combo nail mi, làm đẹp dưỡng da"""
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(100), nullable=False)  # Tên combo
+    description = db.Column(db.Text, nullable=False)  # Mô tả combo
+    services = db.Column(db.Text, nullable=False)  # Danh sách dịch vụ trong combo (JSON hoặc text)
+    price = db.Column(db.Float, nullable=False)  # Giá combo
+    duration = db.Column(db.Integer, nullable=False)  # Thời gian thực hiện (phút)
+    category = db.Column(db.String(50), nullable=False, default='Nail')  # 'Nail' hoặc 'SkinCare'
+    combo_type = db.Column(db.String(20), nullable=False, default='nail')  # 'nail' hoặc 'skincare'
+    image_url = db.Column(db.String(200), default='')
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # Người tạo combo
+    status = db.Column(db.String(20), nullable=False, default='approved')
+    
+    # QR Code cho shop (tiền sẽ chuyển vào tài khoản này sau khi hoàn thành)
+    shop_bank_name = db.Column(db.String(100), nullable=True)  # Tên ngân hàng
+    shop_account_number = db.Column(db.String(50), nullable=True)  # Số tài khoản
+    shop_account_name = db.Column(db.String(100), nullable=True)  # Tên chủ tài khoản
+    shop_qr_image = db.Column(db.String(255), nullable=True)  # Link ảnh QR shop
+    
+    # Phí sàn (số tiền giữ lại)
+    platform_fee_percent = db.Column(db.Float, default=10)  # % phí sàn
+    
+    created_at = db.Column(db.DateTime, default=db.func.current_timestamp())
+    user = db.relationship('User', backref=db.backref('combos', lazy=True))
+
+
+class Booking(db.Model):
+    """Model cho đặt lịch combo - thanh toán qua chuyển khoản"""
+    id = db.Column(db.Integer, primary_key=True)
+    combo_id = db.Column(db.Integer, db.ForeignKey('combo.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    booking_date = db.Column(db.DateTime, nullable=False)  # Ngày giờ đặt
+    customer_name = db.Column(db.String(100), nullable=False)
+    customer_phone = db.Column(db.String(20), nullable=False)
+    customer_address = db.Column(db.String(255), nullable=True)  # Địa chỉ khách hàng
+    customer_note = db.Column(db.Text, nullable=True)
+    total_price = db.Column(db.Float, nullable=False)  # Tổng giá
+    platform_fee = db.Column(db.Float, nullable=False)  # Phí sàn (%)
+    provider_earning = db.Column(db.Float, nullable=False)  # Tiền cho người tạo combo (sau khi trừ phí)
+    
+    status = db.Column(db.String(20), nullable=True, default='pending')  # Trạng thái đơn hàng
+    
+    # Thông tin thanh toán - chuyển khoản
+    payment_status = db.Column(db.String(30), nullable=False, default='pending')  
+    # 'pending' - chờ thanh toán
+    # 'paid' - khách đã chuyển khoản, chờ xác nhận
+    # 'confirmed' - sàn đã xác nhận tiền
+    # 'completed' - dịch vụ hoàn thành
+    # 'released' - tiền đã giải ngân cho shop
+    # 'cancelled' - hủy
+    
+    payment_method = db.Column(db.String(50), nullable=True, default='bank_transfer')  # Luôn là bank_transfer
+    
+    # Xác nhận hoàn thành từ 2 phía
+    customer_confirmed = db.Column(db.Boolean, default=False)  # Khách xác nhận hoàn thành
+    shop_confirmed = db.Column(db.Boolean, default=False)  # Shop xác nhận hoàn thành
+    customer_confirmed_at = db.Column(db.DateTime, nullable=True)
+    shop_confirmed_at = db.Column(db.DateTime, nullable=True)
+    
+    # Thông tin chuyển khoản của shop (lưu tại thời điểm đặt)
+    shop_bank_name = db.Column(db.String(100), nullable=True)
+    shop_account_number = db.Column(db.String(50), nullable=True)
+    shop_account_name = db.Column(db.String(100), nullable=True)
+    shop_qr_image = db.Column(db.String(255), nullable=True)
+    
+    # Thông tin ngân hàng sàn (để khách chuyển tiền)
+    platform_bank_name = db.Column(db.String(100), nullable=True)
+    platform_account_number = db.Column(db.String(50), nullable=True)
+    platform_account_name = db.Column(db.String(100), nullable=True)
+    platform_qr_image = db.Column(db.String(255), nullable=True)
+    
+    # Review/Rating fields
+    rating = db.Column(db.Integer, nullable=True)  # 1-5 sao
+    review = db.Column(db.Text, nullable=True)  # Bình luận
+    review_created_at = db.Column(db.DateTime, nullable=True)  # Ngày đánh giá
+    
+    # Transfer proof - bằng chứng chuyển khoản
+    transfer_proof = db.Column(db.String(255), nullable=True)  # Ảnh chứng minh chuyển khoản
+    
+    created_at = db.Column(db.DateTime, default=db.func.current_timestamp())
+    
+    combo = db.relationship('Combo', backref=db.backref('bookings', lazy=True))
+    user = db.relationship('User', backref=db.backref('bookings', lazy=True))
+
+
+# Giữ lại Recipe model cho tương thích ngược
 class Recipe(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(100), nullable=False)
@@ -252,7 +352,7 @@ class Recipe(db.Model):
     cooking_time = db.Column(db.Integer, nullable=False)
     difficulty = db.Column(db.String(20), nullable=False)
     category = db.Column(db.String(50), nullable=False, default='Khác')
-    recipe_type = db.Column(db.String(20), nullable=False, default='food')  # 'food' or 'drink'
+    recipe_type = db.Column(db.String(20), nullable=False, default='food')
     image_url = db.Column(db.String(200), default='')
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     status = db.Column(db.String(20), nullable=False, default='approved')
@@ -497,8 +597,9 @@ with app.app_context():
         import_data_if_empty()
 
 # ROUTES CHO TẤT CẢ TRANG
-@app.route("/")
-def index():
+@app.route("/home-recipes.html")
+def home_recipes():
+    """Trang chủ hiển thị recipes (cũ)"""
     if current_user.is_authenticated and getattr(current_user, 'is_admin', False):
         return redirect(url_for('admin_dashboard'))
 
@@ -805,26 +906,36 @@ def mybookmark():
 @app.route("/userprofile.html")
 @login_required
 def userprofile():
-    # Get user's recipes
-    user_recipes = Recipe.query.filter_by(user_id=current_user.id).all()
+    # Redirect to my_combos page
+    return redirect(url_for('my_combos'))
 
-    # Get user's favorites
-    favorites = Favorite.query.filter_by(user_id=current_user.id).all()
-    favorite_recipes = []
-    for fav in favorites:
-        recipe = Recipe.query.get(fav.recipe_id)
-        if recipe:
-            # Calculate average rating for each favorite recipe
-            ratings = Rating.query.filter_by(recipe_id=recipe.id).all()
-            avg_rating = sum(r.rating for r in ratings) / len(ratings) if ratings else 0
-            user = User.query.get(recipe.user_id)
-            favorite_recipes.append({
-                'recipe': recipe,
-                'avg_rating': avg_rating,
-                'user': user
-            })
 
-    return render_template('userprofile.html', user_recipes=user_recipes, favorite_recipes=favorite_recipes)
+@app.route("/profile")
+@login_required
+def profile():
+    """Trang hồ sơ cá nhân"""
+    user = current_user
+    # Lấy thống kê
+    total_combos = Combo.query.filter_by(user_id=user.id).count()
+    total_bookings = Booking.query.filter_by(user_id=user.id).count()
+    total_revenue = db.session.query(db.func.sum(Booking.provider_earning)).filter(
+        Booking.combo.has(user_id=user.id),
+        Booking.payment_status == 'paid'
+    ).scalar() or 0
+    total_platform_fee = db.session.query(db.func.sum(Booking.platform_fee)).filter(
+        Booking.combo.has(user_id=user.id),
+        Booking.payment_status == 'paid'
+    ).scalar() or 0
+    
+    # Lấy danh sách booking gần đây
+    recent_bookings = Booking.query.filter_by(user_id=user.id).order_by(Booking.created_at.desc()).limit(5).all()
+
+    return render_template('profile.html', user=user, 
+                          total_combos=total_combos,
+                          total_bookings=total_bookings,
+                          total_revenue=total_revenue,
+                          total_platform_fee=total_platform_fee,
+                          recent_bookings=recent_bookings)
 
 
 @app.route("/user/<int:user_id>/follow", methods=['POST'])
@@ -857,11 +968,49 @@ def toggle_follow(user_id):
 @app.route("/api/notifications", methods=['GET'])
 @login_required
 def get_notifications():
-    notifications = Notification.query.filter_by(user_id=current_user.id)\
-        .order_by(Notification.created_at.desc()).limit(20).all()
+    notifications_query = Notification.query.filter_by(user_id=current_user.id)\
+        .order_by(Notification.created_at.desc())
+    notifications = notifications_query.limit(50).all()
 
     notification_list = []
+    # Filter by role/context:
+    # - Admin: see all
+    # - Shop owner (has combos): only see 'new_booking' and 'payment_released'
+    # - Others (customer): only see 'booking_confirmed'
+    is_admin = getattr(current_user, 'is_admin', False)
+    has_combos = False
+    try:
+        has_combos = Combo.query.filter_by(user_id=current_user.id).first() is not None
+    except Exception:
+        has_combos = False
+
     for notif in notifications:
+        if not is_admin:
+            if has_combos:
+                if notif.notification_type not in ['new_booking', 'payment_released']:
+                    continue
+            else:
+                if notif.notification_type not in ['booking_confirmed']:
+                    continue
+        # Heuristic URL for quick navigation
+        if notif.notification_type == 'new_booking':
+            url = '/profile'
+        elif notif.notification_type in ['booking_confirmed']:
+            url = '/my-bookings.html'
+        elif notif.notification_type in ['payment_released']:
+            url = '/profile'
+        elif notif.notification_type in ['payment_confirm']:
+            url = '/admin/payment-confirmations' if getattr(current_user, 'is_admin', False) else '/profile'
+        else:
+            url = ''
+        booking_id = None
+        if notif.notification_type in ['new_booking', 'booking_confirmed', 'payment_released', 'payment_confirm']:
+            try:
+                m = re.search(r'#(\\d+)', notif.message)
+                if m:
+                    booking_id = int(m.group(1))
+            except Exception:
+                booking_id = None
         notification_list.append({
             'id': notif.id,
             'message': notif.message,
@@ -871,7 +1020,9 @@ def get_notifications():
             'type': notif.notification_type,
             'is_read': notif.is_read,
             'created_at': notif.created_at.isoformat() if notif.created_at else None,
-            'created_at_display': notif.created_at.strftime('%d/%m/%Y %H:%M') if notif.created_at else ''
+            'created_at_display': notif.created_at.strftime('%d/%m/%Y %H:%M') if notif.created_at else '',
+            'url': url,
+            'booking_id': booking_id
         })
 
     unread_count = Notification.query.filter_by(user_id=current_user.id, is_read=False).count()
@@ -940,10 +1091,10 @@ def update_profile_picture():
                     current_user.profile_picture = image_url
                     db.session.commit()
                     flash('Profile picture updated successfully!')
-                    return redirect(url_for('userprofile'))
+                    return redirect(url_for('profile'))
                 else:
                     flash('Invalid file type! Please upload an image (PNG, JPG, JPEG, GIF, WEBP).')
-                    return redirect(url_for('userprofile'))
+                    return redirect(url_for('profile'))
         
         # Fallback to URL input
         profile_picture_url = request.form.get('profile_picture_url', '').strip()
@@ -953,7 +1104,7 @@ def update_profile_picture():
             flash('Profile picture updated successfully!')
         else:
             flash('Please provide an image file or URL!')
-    return redirect(url_for('userprofile'))
+    return redirect(url_for('profile'))
 
 @app.route("/update_profile", methods=['POST'])
 @login_required
@@ -1008,73 +1159,31 @@ def delete_recipe(recipe_id):
 @login_required
 @admin_required
 def admin_dashboard():
-    q = request.args.get('q', '').strip()
-    status_filter = request.args.get('status', '')
-    difficulty_filter = request.args.get('difficulty', '')
-    category_filter = request.args.get('category', '')
-    author_filter = request.args.get('author', '').strip()
-
+    # Thống kê cho Nail & Beauty
     total_users = User.query.count()
-    total_recipes = Recipe.query.count()
-    total_comments = Comment.query.count()
-    total_favorites = Favorite.query.count()
-    approved_recipes_count = Recipe.query.filter_by(status='approved').count()
-    pending_recipes_count = Recipe.query.filter_by(status='pending').count()
-    hidden_recipes_count = Recipe.query.filter_by(status='hidden').count()
+    total_combos = Combo.query.count()
+    total_bookings = Booking.query.filter_by(payment_status='paid').count()
+    total_revenue = db.session.query(db.func.sum(Booking.total_price)).filter_by(payment_status='paid').scalar() or 0
+    
+    approved_combos_count = Combo.query.filter_by(status='approved').count()
+    pending_bookings_count = Booking.query.filter_by(payment_status='pending').count()
+    completed_bookings_count = Booking.query.filter_by(payment_status='completed').count()
 
-    users = User.query.order_by(User.id.desc()).all()
-    recent_recipes = Recipe.query.order_by(Recipe.id.desc()).limit(25).all()
-    all_recipes = Recipe.query.order_by(Recipe.id.desc()).all()
-    home_preview_recipes = Recipe.query.order_by(random_order_func()).limit(6).all()
-    recent_comments = Comment.query.order_by(Comment.created_at.desc()).limit(10).all()
-
-    category_counts = db.session.query(
-        Recipe.category,
-        db.func.count(Recipe.id)
-    ).group_by(Recipe.category).all()
-
-    status_counts = db.session.query(Recipe.status, db.func.count(Recipe.id)).group_by(Recipe.status).all()
-
-    moderation_query = Recipe.query
-    if q:
-        moderation_query = moderation_query.filter(Recipe.title.contains(q))
-    if status_filter:
-        moderation_query = moderation_query.filter(Recipe.status == status_filter)
-    if difficulty_filter:
-        moderation_query = moderation_query.filter(Recipe.difficulty == difficulty_filter)
-    if category_filter:
-        moderation_query = moderation_query.filter(Recipe.category == category_filter)
-    if author_filter:
-        moderation_query = moderation_query.join(User).filter(User.username.contains(author_filter))
-
-    moderation_recipes = moderation_query.order_by(Recipe.id.desc()).limit(50).all()
+    recent_combos = Combo.query.order_by(Combo.id.desc()).limit(10).all()
 
     notifications = Notification.query.order_by(Notification.created_at.desc()).limit(10).all()
     reports_count = Notification.query.filter_by(notification_type='report').count()
 
-    dburl = db.engine.url
     return render_template(
         'Admin.html',
         active_view='dashboard',
-        total_users=total_users,
-        total_recipes=total_recipes,
-        total_comments=total_comments,
-        total_favorites=total_favorites,
-        recent_recipes=recent_recipes,
-        all_recipes=all_recipes,
-        home_preview_recipes=home_preview_recipes,
-        category_counts=category_counts,
-        status_counts=status_counts,
-        recent_comments=recent_comments,
+        users_count=total_users,
+        combos_count=total_combos,
+        bookings_count=total_bookings,
+        total_revenue=total_revenue,
+        recent_combos=recent_combos,
         notifications=notifications,
-        approved_recipes_count=approved_recipes_count,
-        pending_recipes_count=pending_recipes_count,
-        hidden_recipes_count=hidden_recipes_count,
-        reports_count=reports_count,
-        db_engine=str(dburl.drivername),
-        db_host=dburl.host or '',
-        db_port=dburl.port or '',
-        db_database=dburl.database or ''
+        reports_count=reports_count
     )
 
 @app.route('/admin/recipes/batch', methods=['POST'])
@@ -1161,8 +1270,8 @@ def admin_recipes():
 @login_required
 @admin_required
 def admin_comments():
-    recent_comments = Comment.query.order_by(Comment.created_at.desc()).limit(50).all()
-    return render_template('Admin.html', active_view='comments', recent_comments=recent_comments)
+    comments = Comment.query.order_by(Comment.created_at.desc()).all()
+    return render_template('Admin.html', active_view='comments', comments=comments)
 
 @app.route("/admin/notifications")
 @login_required
@@ -1194,6 +1303,49 @@ class Setting(db.Model):
     
     creator = db.relationship('User', foreign_keys=[created_by])
     updater = db.relationship('User', foreign_keys=[updated_by])
+
+
+# Model cho Coupon/Discount
+class Coupon(db.Model):
+    __tablename__ = 'coupons'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    description = db.Column(db.String(255))
+    discount_type = db.Column(db.String(20), nullable=False)  # 'percent' hoặc 'fixed'
+    discount_value = db.Column(db.Float, nullable=False)  # % hoặc số tiền
+    min_order_value = db.Column(db.Float, default=0)  # Giá trị đơn hàng tối thiểu
+    max_uses = db.Column(db.Integer)  # Số lần sử dụng tối đa
+    used_count = db.Column(db.Integer, default=0)  # Số lần đã sử dụng
+    valid_from = db.Column(db.DateTime, default=datetime.utcnow)
+    valid_until = db.Column(db.DateTime, nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    
+    creator = db.relationship('User', foreign_keys=[created_by])
+    
+    def is_valid(self):
+        """Kiểm tra coupon có hợp lệ không"""
+        now = datetime.utcnow()
+        return (
+            self.is_active and
+            now >= self.valid_from and
+            now <= self.valid_until and
+            (self.max_uses is None or self.used_count < self.max_uses)
+        )
+    
+    def calculate_discount(self, order_value):
+        """Tính số tiền giảm giá"""
+        if order_value < self.min_order_value:
+            return 0
+        
+        if self.discount_type == 'percent':
+            discount = order_value * (self.discount_value / 100)
+        else:  # fixed
+            discount = self.discount_value
+        
+        return min(discount, order_value)  # Không vượt quá giá trị đơn hàng
 
 def update_app_config():
     """Update Flask app config with settings from database"""
@@ -1976,7 +2128,7 @@ def register():
         username = request.form['username']
         email = request.form['email']
         password = request.form['password']
-        confirm_password = request.form['confirmPassword']
+        confirm_password = request.form.get('confirm_password', '')
 
         # Check if passwords match
         if password != confirm_password:
@@ -2043,6 +2195,945 @@ def search():
         return render_template('search.html', recipes=recipes_with_ratings, query=query)
     else:
         return redirect(url_for('allrecipes'))
+
+# ==================== ROUTES CHO COMBO NAIL MI, LÀM ĐẸP DƯỠNG DA ====================
+
+@app.route("/")
+def index():
+    """Trang chủ - hiển thị combo nail mi, làm đẹp dưỡng da"""
+    # Lấy 12 combo cho trang chủ (theo ID giảm dần)
+    combos = Combo.query.order_by(Combo.id.desc()).limit(12).all()
+    
+    combos_data = []
+    for combo in combos:
+        # Đếm số lượt đặt của combo
+        booking_count = Booking.query.filter_by(combo_id=combo.id, payment_status='paid').count()
+        user = User.query.get(combo.user_id)
+        combos_data.append({
+            'combo': combo,
+            'booking_count': booking_count,
+            'user': user
+        })
+
+    return render_template('home.html', combos=combos_data)
+
+
+@app.route("/allcombos.html")
+def allcombos():
+    """Danh sách tất cả combo"""
+    # Lấy bộ lọc
+    category_filter = request.args.get('category', '')
+    combo_type_filter = request.args.get('combo_type', '')
+
+    query = Combo.query.filter_by(status='approved')
+
+    if category_filter:
+        query = query.filter(Combo.category == category_filter)
+    if combo_type_filter:
+        query = query.filter(Combo.combo_type == combo_type_filter)
+
+    combos = query.all()
+    print(f"DEBUG: Found {len(combos)} combos in allcombos")
+
+    # Lấy thông tin cho mỗi combo
+    combos_data = []
+    for combo in combos:
+        booking_count = Booking.query.filter_by(combo_id=combo.id, payment_status='paid').count()
+        user = User.query.get(combo.user_id)
+        combos_data.append({
+            'combo': combo,
+            'booking_count': booking_count,
+            'user': user
+        })
+
+    return render_template('allcombos.html', combos=combos_data,
+                         category_filter=category_filter,
+                         combo_type_filter=combo_type_filter)
+
+
+@app.route("/create-combo.html")
+@login_required
+def create_combo_page():
+    """Trang tạo combo mới"""
+    return render_template('create-combo.html')
+
+
+@app.route("/create-combo", methods=['POST'])
+@login_required
+def create_combo():
+    """Xử lý tạo combo mới"""
+    if request.method == 'POST':
+        title = request.form['title']
+        description = request.form['description']
+        services = request.form['services']
+        price = float(request.form['price'])
+        duration = int(request.form['duration'])
+        category = request.form['category']
+        combo_type = request.form.get('combo_type', 'nail')
+        
+        # Thông tin thanh toán shop
+        shop_bank_name = request.form.get('shop_bank_name', '').strip()
+        shop_account_number = request.form.get('shop_account_number', '').strip()
+        shop_account_name = request.form.get('shop_account_name', '').strip()
+        
+        # Handle image upload
+        image_url = ''
+        if 'combo_image_file' in request.files:
+            file = request.files['combo_image_file']
+            if file.filename:
+                uploaded_url = save_uploaded_file(file, 'combos')
+                if uploaded_url:
+                    image_url = uploaded_url
+                else:
+                    flash('Invalid image file type! Please upload PNG, JPG, JPEG, GIF, or WEBP.')
+        
+        # Fallback to URL if no file uploaded
+        if not image_url:
+            image_url = request.form.get('image_url', '').strip()
+        
+        # Handle shop QR image upload
+        shop_qr_image = ''
+        if 'shop_qr_file' in request.files:
+            file = request.files['shop_qr_file']
+            if file.filename:
+                uploaded_url = save_uploaded_file(file, 'combos')
+                if uploaded_url:
+                    shop_qr_image = uploaded_url
+
+        # Tạo combo mới
+        new_combo = Combo(
+            title=title,
+            description=description,
+            services=services,
+            price=price,
+            duration=duration,
+            category=category,
+            combo_type=combo_type,
+            image_url=image_url,
+            user_id=current_user.id,
+            status='approved',  # Auto approved
+            
+            # Thông tin thanh toán shop
+            shop_bank_name=shop_bank_name,
+            shop_account_number=shop_account_number,
+            shop_account_name=shop_account_name,
+            shop_qr_image=shop_qr_image
+        )
+
+        db.session.add(new_combo)
+        db.session.commit()
+        flash('Combo created successfully!')
+        return redirect(url_for('userprofile'))
+
+    return redirect(url_for('create_combo_page'))
+
+
+@app.route("/combo/<int:combo_id>")
+def combo_details(combo_id):
+    """Chi tiết combo"""
+    combo = Combo.query.get_or_404(combo_id)
+    
+    # Lấy thông tin đặt lịch
+    booking_count = Booking.query.filter_by(combo_id=combo_id, payment_status='paid').count()
+    user = User.query.get(combo.user_id)
+    
+    # Lấy combo liên quan
+    related_combos = Combo.query.filter(
+        Combo.id != combo_id,
+        Combo.combo_type == combo.combo_type,
+        Combo.status == 'approved'
+    ).order_by(random_order_func()).limit(3).all()
+    
+    related_data = []
+    for rel in related_combos:
+        rel_count = Booking.query.filter_by(combo_id=rel.id, payment_status='paid').count()
+        related_data.append({
+            'combo': rel,
+            'booking_count': rel_count
+        })
+
+    return render_template('combo_details.html', combo=combo, 
+                         booking_count=booking_count, user=user,
+                         related_combos=related_data)
+
+
+@app.route("/combo/<int:combo_id>/book")
+@login_required
+def book_combo(combo_id):
+    """Trang đặt lịch combo - hiển thị form đặt và thanh toán"""
+    combo = Combo.query.get_or_404(combo_id)
+    
+    # Tính phí sàn (10%)
+    platform_fee = combo.price * 0.10
+    provider_earning = combo.price - platform_fee
+    
+    return render_template('book_combo.html', combo=combo,
+                         platform_fee=platform_fee,
+                         provider_earning=provider_earning)
+
+
+@app.route("/api/create-booking", methods=['POST'])
+@login_required
+def create_booking():
+    """API tạo booking với thanh toán chuyển khoản"""
+    try:
+        data = request.get_json()
+        
+        combo_id = data.get('combo_id')
+        booking_date = data.get('booking_date')
+        customer_name = data.get('customer_name')
+        customer_phone = data.get('customer_phone')
+        customer_address = data.get('customer_address', '')
+        customer_note = data.get('customer_note', '')
+        
+        # Validate
+        if not all([combo_id, booking_date, customer_name, customer_phone, customer_address]):
+            return jsonify({'success': False, 'message': 'Vui lòng điền đầy đủ thông tin!'}), 400
+        
+        combo = Combo.query.get(combo_id)
+        if not combo:
+            return jsonify({'success': False, 'message': 'Combo không tồn tại!'}), 404
+        
+        # Parse booking date
+        try:
+            from datetime import datetime
+            booking_datetime = datetime.fromisoformat(booking_date.replace('Z', '+00:00'))
+        except:
+            return jsonify({'success': False, 'message': 'Ngày giờ không hợp lệ!'}), 400
+        
+        # Tính phí sàn (%)
+        platform_fee_percent = combo.platform_fee_percent or DEFAULT_PLATFORM_FEE_PERCENT
+        platform_fee = combo.price * (platform_fee_percent / 100)
+        provider_earning = combo.price - platform_fee
+        
+        # Lấy thông tin ngân hàng shop
+        shop_bank_name = combo.shop_bank_name
+        shop_account_number = combo.shop_account_number
+        shop_account_name = combo.shop_account_name
+        shop_qr_image = combo.shop_qr_image
+        
+        # Tạo booking với thanh toán chuyển khoản
+        booking = Booking(
+            combo_id=combo_id,
+            user_id=current_user.id,
+            booking_date=booking_datetime,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_address=customer_address,
+            customer_note=customer_note,
+            total_price=combo.price,
+            platform_fee=platform_fee_percent,  # Lưu % phí
+            provider_earning=provider_earning,
+            status='pending',  # Trạng thái đơn
+            payment_status='pending',  # Chờ khách chuyển khoản
+            payment_method='bank_transfer',  # Luôn là chuyển khoản
+            
+            # Thông tin ngân hàng shop (để hiển thị cho khách sau khi đặt)
+            shop_bank_name=shop_bank_name,
+            shop_account_number=shop_account_number,
+            shop_account_name=shop_account_name,
+            shop_qr_image=shop_qr_image,
+            
+            # Thông tin ngân hàng sàn (để khách chuyển tiền vào)
+            platform_bank_name=PLATFORM_BANK_NAME,
+            platform_account_number=PLATFORM_ACCOUNT_NUMBER,
+            platform_account_name=PLATFORM_ACCOUNT_NAME,
+            platform_qr_image=PLATFORM_QR_IMAGE
+        )
+        
+        db.session.add(booking)
+        # Tạo thông báo cho chủ combo: có đơn đặt mới với thông tin khách
+        try:
+            if combo and combo.user_id:
+                combo_title = getattr(combo, 'title', None) or getattr(combo, 'name', 'Combo')
+                notify_msg = f"Đơn mới #{booking.id} cho \"{combo_title}\" từ {customer_name} ({customer_phone}) - hẹn {booking_datetime.strftime('%d/%m/%Y %H:%M')}"
+                shop_notification = Notification(
+                    user_id=combo.user_id,
+                    actor_id=current_user.id,
+                    notification_type='new_booking',
+                    message=notify_msg,
+                    is_read=False
+                )
+                db.session.add(shop_notification)
+        except Exception as e:
+            app.logger.error(f'Error creating shop notification: {e}')
+        db.session.commit()
+        
+        return jsonify({
+            'success': True, 
+            'message': 'Đặt lịch thành công! Vui lòng chuyển khoản để xác nhận.',
+            'booking_id': booking.id
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+
+# ==================== PAYMENT APIs ====================
+
+@app.route("/api/booking/<int:booking_id>/confirm-payment", methods=['POST'])
+@login_required
+def confirm_payment(booking_id):
+    """API xác nhận đã chuyển khoản (khách hàng)"""
+    booking = Booking.query.get(booking_id)
+    
+    if not booking or booking.user_id != current_user.id:
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    if booking.payment_status != 'pending':
+        return jsonify({'success': False, 'message': 'Booking đã được xác nhận hoặc hủy'}), 400
+    
+    # Cập nhật trạng thái
+    booking.payment_status = 'paid'
+    
+    # Tạo notification cho admin
+    try:
+        combo = Combo.query.get(booking.combo_id)
+        admin_user = User.query.filter_by(is_admin=True).first()
+        
+        if admin_user:
+            notification = Notification(
+                user_id=admin_user.id,
+                actor_id=current_user.id,
+                notification_type='payment_confirm',
+                message=f'Khách hàng {current_user.username} đã xác nhận chuyển khoản cho đơn #{booking.id} - Combo: {combo.title if combo else "N/A"} - Số tiền: {booking.total_price:,.0f}đ',
+                is_read=False
+            )
+            db.session.add(notification)
+    except Exception as e:
+        app.logger.error(f'Error creating notification: {e}')
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': 'Đã xác nhận chuyển khoản! Chờ sàn xác nhận.'})
+
+
+@app.route("/api/booking/<int:booking_id>/confirm-complete", methods=['POST'])
+@login_required
+def confirm_complete(booking_id):
+    """API xác nhận hoàn thành dịch vụ (khách hàng hoặc shop)"""
+    booking = Booking.query.get(booking_id)
+    
+    if not booking:
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    combo = Combo.query.get(booking.combo_id)
+    
+    # Kiểm tra quyền: khách hàng hoặc shop (người tạo combo)
+    is_customer = booking.user_id == current_user.id
+    is_shop = combo.user_id == current_user.id
+    is_admin = getattr(current_user, 'is_admin', False)
+    
+    if not is_customer and not is_shop and not is_admin:
+        return jsonify({'success': False, 'message': 'Bạn không có quyền'}), 403
+    
+    # Cập nhật xác nhận từ phía tương ứng
+    if is_customer:
+        booking.customer_confirmed = True
+        booking.customer_confirmed_at = datetime.utcnow()
+    
+    if is_shop or is_admin:
+        booking.shop_confirmed = True
+        booking.shop_confirmed_at = datetime.utcnow()
+    
+    # Nếu cả hai đã xác nhận -> chuyển sang completed
+    if booking.customer_confirmed and booking.shop_confirmed:
+        booking.payment_status = 'completed'
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True, 
+        'message': 'Đã xác nhận hoàn thành!',
+        'customer_confirmed': booking.customer_confirmed,
+        'shop_confirmed': booking.shop_confirmed,
+        'both_confirmed': booking.customer_confirmed and booking.shop_confirmed
+    })
+
+
+@app.route("/api/booking/<int:booking_id>/release-payment", methods=['POST'])
+@login_required
+@admin_required
+def release_payment(booking_id):
+    """API giải ngân - chuyển tiền cho shop (chỉ admin)"""
+    booking = Booking.query.get(booking_id)
+    
+    if not booking:
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    # Cho phép giải ngân khi đã hoàn thành (completed) hoặc đã xác nhận (confirmed - dịch vụ đã xong)
+    if booking.payment_status not in ['completed', 'confirmed']:
+        return jsonify({'success': False, 'message': 'Chỉ giải ngân được khi dịch vụ đã hoàn thành'}), 400
+    
+    if booking.payment_status == 'released':
+        return jsonify({'success': False, 'message': 'Tiền đã được giải ngân trước đó'}), 400
+    
+    # Giải ngân cho shop
+    booking.payment_status = 'released'
+    
+    # Tạo notification cho shop
+    try:
+        combo = Combo.query.get(booking.combo_id)
+        if combo and combo.user_id:
+            notification = Notification(
+                user_id=combo.user_id,
+                actor_id=current_user.id,
+                notification_type='payment_released',
+                message=f'Đơn #{booking.id} đã hoàn thành! Tiền {booking.provider_earning:,.0f}đ đã được chuyển cho shop.',
+                is_read=False
+            )
+            db.session.add(notification)
+    except Exception as e:
+        app.logger.error(f'Error creating notification: {e}')
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True, 
+        'message': f'Đã giải ngân {booking.provider_earning:,.0f}đ cho shop!',
+        'amount': booking.provider_earning
+    })
+
+
+@app.route("/api/booking/<int:booking_id>/admin-confirm-payment", methods=['POST'])
+@login_required
+@admin_required
+def admin_confirm_payment(booking_id):
+    """API admin xác nhận đã nhận tiền (chỉ admin)"""
+    booking = Booking.query.get(booking_id)
+    
+    if not booking:
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    if booking.payment_status != 'paid':
+        return jsonify({'success': False, 'message': 'Chỉ xác nhận được khi khách đã xác nhận chuyển khoản'}), 400
+    
+    # Admin xác nhận đã nhận tiền - chuyển sang trạng thái confirmed (sẵn sàng phục vụ)
+    booking.payment_status = 'confirmed'
+    
+    # Tạo notification cho khách hàng
+    try:
+        notification = Notification(
+            user_id=booking.user_id,
+            actor_id=current_user.id,
+            notification_type='booking_confirmed',
+            message=f'Đơn đặt #{booking.id} đã được xác nhận! Vui lòng đến đúng giờ hẹn.',
+            is_read=False
+        )
+        db.session.add(notification)
+        
+        # Tạo notification cho shop (người tạo combo)
+        combo = Combo.query.get(booking.combo_id)
+        if combo and combo.user_id:
+            shop_notification = Notification(
+                user_id=combo.user_id,
+                actor_id=current_user.id,
+                notification_type='new_booking',
+                message=f'Bạn có đơn đặt mới #{booking.id} - Ngày hẹn: {booking.booking_date.strftime("%d/%m/%Y %H:%M")}',
+                is_read=False
+            )
+            db.session.add(shop_notification)
+    except Exception as e:
+        app.logger.error(f'Error creating notification: {e}')
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True, 
+        'message': 'Đã xác nhận thanh toán! Đơn hàng đã sẵn sàng.'
+    })
+
+
+@app.route("/api/booking/<int:booking_id>/payment-info", methods=['GET'])
+@login_required
+def get_payment_info(booking_id):
+    """API lấy thông tin thanh toán"""
+    booking = Booking.query.get(booking_id)
+    
+    # Cho phép admin truy cập
+    is_admin = getattr(current_user, 'is_admin', False)
+    combo = Combo.query.get(booking.combo_id) if booking else None
+    is_shop_owner = combo and combo.user_id == current_user.id
+    if not booking or (booking.user_id != current_user.id and not is_admin and not is_shop_owner):
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    combo = combo or Combo.query.get(booking.combo_id)
+    
+    # Thông tin chuyển khoản cho khách
+    payment_info = {
+        'booking_id': booking.id,
+        'combo_title': combo.title if combo else 'N/A',
+        'booking_date': booking.booking_date.strftime('%d/%m/%Y %H:%M') if booking.booking_date else 'N/A',
+        'total_price': booking.total_price,
+        'payment_status': booking.payment_status,
+        'platform_bank_name': booking.platform_bank_name,
+        'platform_account_number': booking.platform_account_number,
+        'platform_account_name': booking.platform_account_name,
+        'platform_qr_image': booking.platform_qr_image,
+        'shop_bank_name': booking.shop_bank_name,
+        'shop_account_number': booking.shop_account_number,
+        'shop_account_name': booking.shop_account_name,
+        'shop_qr_image': booking.shop_qr_image,
+        'provider_earning': booking.provider_earning,
+        'customer_name': booking.customer_name,
+        'customer_phone': booking.customer_phone,
+        'customer_address': booking.customer_address or ''
+    }
+    
+    return jsonify(payment_info)
+
+
+@app.route("/payment.html")
+@login_required
+def payment_page():
+    """Trang thanh toán - hiển thị QR và xác nhận chuyển khoản"""
+    return render_template('payment.html')
+
+
+@app.route("/my-bookings.html")
+@login_required
+def my_bookings():
+    """Lịch sử đặt lịch của user"""
+    bookings = Booking.query.filter_by(user_id=current_user.id).order_by(Booking.created_at.desc()).all()
+    
+    bookings_data = []
+    for booking in bookings:
+        combo = Combo.query.get(booking.combo_id)
+        bookings_data.append({
+            'booking': booking,
+            'combo': combo
+        })
+    
+    return render_template('my_bookings.html', bookings=bookings_data)
+
+
+@app.route("/booking/<int:booking_id>/review", methods=['GET', 'POST'])
+@login_required
+def booking_review(booking_id):
+    """Đánh giá sau khi hoàn thành dịch vụ"""
+    booking = Booking.query.get(booking_id)
+    
+    # Kiểm tra quyền đánh giá (chỉ người đặt mới được đánh giá)
+    if not booking or booking.user_id != current_user.id:
+        flash('Bạn không có quyền đánh giá booking này!', 'danger')
+        return redirect(url_for('my_bookings'))
+    
+    # Chỉ cho phép đánh giá khi đã hoàn thành
+    if booking.status != 'completed':
+        flash('Chỉ có thể đánh giá sau khi dịch vụ hoàn thành!', 'warning')
+        return redirect(url_for('my_bookings'))
+    
+    if request.method == 'POST':
+        rating = int(request.form.get('rating', 0))
+        review = request.form.get('review', '').strip()
+        
+        if rating < 1 or rating > 5:
+            flash('Vui lòng chọn số sao từ 1-5!', 'warning')
+            return redirect(url_for('booking_review', booking_id=booking_id))
+        
+        booking.rating = rating
+        booking.review = review
+        booking.review_created_at = datetime.utcnow()
+        db.session.commit()
+        
+        flash('Cảm ơn bạn đã đánh giá!', 'success')
+        return redirect(url_for('my_bookings'))
+    
+    combo = Combo.query.get(booking.combo_id)
+    return render_template('booking_review.html', booking=booking, combo=combo)
+
+
+@app.route("/api/booking/<int:booking_id>/complete", methods=['POST'])
+@login_required
+def complete_booking(booking_id):
+    """API đánh dấu booking đã hoàn thành (cho provider)"""
+    booking = Booking.query.get(booking_id)
+    
+    if not booking:
+        return jsonify({'success': False, 'message': 'Không tìm thấy booking'}), 404
+    
+    # Kiểm tra quyền (chỉ người tạo combo hoặc admin mới được xác nhận)
+    combo = Combo.query.get(booking.combo_id)
+    if combo.user_id != current_user.id and not current_user.is_admin:
+        return jsonify({'success': False, 'message': 'Bạn không có quyền'}), 403
+    
+    booking.status = 'completed'
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': 'Đã xác nhận hoàn thành!'})
+
+
+@app.route("/mycombos.html")
+@login_required
+def my_combos():
+    """Combo của user hiện tại"""
+    combos = Combo.query.filter_by(user_id=current_user.id).order_by(Combo.created_at.desc()).all()
+    
+    combos_data = []
+    for combo in combos:
+        booking_count = Booking.query.filter_by(combo_id=combo.id, payment_status='paid').count()
+        total_earnings = Booking.query.filter_by(combo_id=combo.id, payment_status='paid').all()
+        total_revenue = sum(b.total_price for b in total_earnings)
+        platform_fee_total = sum(b.platform_fee for b in total_earnings)
+        
+        combos_data.append({
+            'combo': combo,
+            'booking_count': booking_count,
+            'total_revenue': total_revenue,
+            'platform_fee': platform_fee_total
+        })
+    
+    return render_template('my_combos.html', combos=combos_data)
+
+
+@app.route("/search-combo")
+def search_combo():
+    """Tìm kiếm combo"""
+    query = request.args.get('q', '').strip()
+    if query:
+        combos = Combo.query.filter(
+            Combo.status == 'approved',
+            (Combo.title.contains(query)) |
+            (Combo.description.contains(query)) |
+            (Combo.services.contains(query)) |
+            (Combo.category.contains(query))
+        ).all()
+
+        combos_data = []
+        for combo in combos:
+            booking_count = Booking.query.filter_by(combo_id=combo.id, payment_status='paid').count()
+            user = User.query.get(combo.user_id)
+            combos_data.append({
+                'combo': combo,
+                'booking_count': booking_count,
+                'user': user
+            })
+
+        return render_template('search_combo.html', combos=combos_data, query=query)
+    else:
+        return redirect(url_for('allcombos'))
+
+
+@app.route("/combo/<int:combo_id>/delete", methods=['POST'])
+@login_required
+def delete_combo(combo_id):
+    """Xóa combo"""
+    combo = Combo.query.get_or_404(combo_id)
+    if combo.user_id != current_user.id:
+        flash('Bạn chỉ có thể xóa combo của mình!')
+        return redirect(url_for('userprofile'))
+    
+    # Xóa các booking liên quan
+    Booking.query.filter_by(combo_id=combo_id).delete()
+    
+    db.session.delete(combo)
+    db.session.commit()
+    flash('Combo deleted successfully!')
+    return redirect(url_for('userprofile'))
+
+
+# ==================== ADMIN ROUTES CHO COMBO ====================
+
+@app.route("/admin/combos")
+@login_required
+@admin_required
+def admin_combos():
+    """Trang quản lý combo của admin"""
+    q = request.args.get('q', '').strip()
+    status_filter = request.args.get('status', '')
+    category_filter = request.args.get('category', '')
+
+    query = Combo.query
+
+    if q:
+        query = query.filter(Combo.name.contains(q))
+    if status_filter:
+        query = query.filter(Combo.status == status_filter)
+    if category_filter:
+        query = query.filter(Combo.category == category_filter)
+
+    all_combos = query.order_by(Combo.id.desc()).all()
+
+    # Thống kê
+    total_combos = Combo.query.count()
+    total_bookings = Booking.query.count()
+    total_revenue = db.session.query(db.func.sum(Booking.total_price)).filter_by(payment_status='paid').scalar() or 0
+    total_platform_fee = db.session.query(db.func.sum(Booking.platform_fee)).filter_by(payment_status='paid').scalar() or 0
+
+    return render_template('Admin.html', 
+                         active_view='combos',
+                         all_combos=all_combos,
+                         total_combos=total_combos,
+                         total_bookings=total_bookings,
+                         total_revenue=total_revenue,
+                         total_platform_fee=total_platform_fee)
+
+
+@app.route("/admin/bookings")
+@login_required
+@admin_required
+def admin_bookings():
+    """Trang quản lý booking của admin"""
+    status_filter = request.args.get('status', '')
+    payment_filter = request.args.get('payment_status', '')
+
+    query = Booking.query
+
+    if status_filter:
+        query = query.filter(Booking.status == status_filter)
+    if payment_filter:
+        query = query.filter(Booking.payment_status == payment_filter)
+
+    bookings = query.order_by(Booking.created_at.desc()).all()
+
+    return render_template('Admin.html',
+                         active_view='bookings',
+                         bookings=bookings)
+
+
+@app.route("/admin/payment-confirmations")
+@login_required
+@admin_required
+def admin_payment_confirmations():
+    """Danh sách các đơn khách đã xác nhận chuyển khoản, chờ admin duyệt"""
+    bookings = Booking.query.filter_by(payment_status='paid').order_by(Booking.created_at.desc()).all()
+    return render_template('Admin.html',
+                           active_view='payment_confirmations',
+                           bookings=bookings)
+
+
+@app.route("/admin/earnings")
+@login_required
+@admin_required
+def admin_earnings():
+    """Trang thống kê doanh thu của admin"""
+    # Thống kê tổng quan
+    total_revenue = db.session.query(db.func.sum(Booking.total_price)).filter_by(payment_status='paid').scalar() or 0
+    total_platform_fee = db.session.query(db.func.sum(Booking.platform_fee)).filter_by(payment_status='paid').scalar() or 0
+    total_bookings = Booking.query.filter_by(payment_status='paid').count()
+
+    return render_template('Admin.html',
+                         active_view='earnings',
+                         total_revenue=total_revenue,
+                         total_platform_fee=total_platform_fee,
+                         total_bookings=total_bookings)
+
+
+# ==================== SEO ROUTES ====================
+
+@app.route("/sitemap.xml")
+def sitemap():
+    """Sitemap for SEO"""
+    from datetime import datetime
+    import os
+    
+    # Lấy base URL từ request
+    base_url = request.host_url.rstrip('/')
+    
+    # Các static pages
+    static_pages = [
+        {'loc': '/', 'priority': '1.0', 'changefreq': 'daily'},
+        {'loc': '/allrecipes.html', 'priority': '0.9', 'changefreq': 'daily'},
+        {'loc': '/allcombos.html', 'priority': '0.9', 'changefreq': 'daily'},
+        {'loc': '/search', 'priority': '0.8', 'changefreq': 'weekly'},
+        {'loc': '/login.html', 'priority': '0.5', 'changefreq': 'monthly'},
+        {'loc': '/register.html', 'priority': '0.5', 'changefreq': 'monthly'},
+    ]
+    
+    # Lấy recipes từ database
+    recipes = Recipe.query.filter_by(approved=True).all()
+    recipe_pages = [
+        {'loc': f'/recipe/{r.id}', 'priority': '0.8', 'changefreq': 'weekly'}
+        for r in recipes[:100]  # Giới hạn 100 recipes
+    ]
+    
+    # Lấy combos từ database
+    combos = Combo.query.all()
+    combo_pages = [
+        {'loc': f'/combo/{c.id}', 'priority': '0.8', 'changefreq': 'weekly'}
+        for c in combos[:50]  # Giới hạn 50 combos
+    ]
+    
+    all_pages = static_pages + recipe_pages + combo_pages
+    
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    
+    for page in all_pages:
+        xml += '  <url>\n'
+        xml += f'    <loc>{base_url}{page["loc"]}</loc>\n'
+        xml += f'    <changefreq>{page["changefreq"]}</changefreq>\n'
+        xml += f'    <priority>{page["priority"]}</priority>\n'
+        xml += '  </url>\n'
+    
+    xml += '</urlset>'
+    
+    return Response(xml, mimetype='text/xml')
+
+
+@app.route("/robots.txt")
+def robots():
+    """Robots.txt for SEO"""
+    base_url = request.host_url.rstrip('/')
+    content = f"""User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /static/uploads/
+Disallow: /*/edit
+Disallow: /*/delete
+
+Sitemap: {base_url}/sitemap.xml
+
+Crawl-delay: 1
+"""
+    return Response(content, mimetype='text/plain')
+
+
+# ==================== SHARE API ====================
+
+@app.route("/api/share", methods=['POST'])
+def api_share():
+    """API to track shared content"""
+    data = request.get_json()
+    content_type = data.get('type')  # recipe, combo
+    content_id = data.get('id')
+    
+    if content_type and content_id:
+        return jsonify({'success': True, 'message': 'Share recorded'})
+    
+    return jsonify({'success': False, 'message': 'Invalid data'}), 400
+
+
+# ==================== COUPON API ====================
+
+@app.route("/api/coupon/validate", methods=['POST'])
+def validate_coupon():
+    """Validate and calculate discount"""
+    data = request.get_json()
+    code = data.get('code', '').strip().upper()
+    order_value = float(data.get('order_value', 0))
+    
+    if not code:
+        return jsonify({'valid': False, 'message': 'Vui lòng nhập mã giảm giá'}), 400
+    
+    coupon = Coupon.query.filter_by(code=code).first()
+    
+    if not coupon:
+        return jsonify({'valid': False, 'message': 'Mã giảm giá không tồn tại'}), 400
+    
+    if not coupon.is_valid():
+        return jsonify({'valid': False, 'message': 'Mã giảm giá đã hết hạn hoặc không hợp lệ'}), 400
+    
+    if order_value < coupon.min_order_value:
+        return jsonify({
+            'valid': False, 
+            'message': f'Đơn hàng tối thiểu {coupon.min_order_value:,.0f}đ để sử dụng mã này'
+        }), 400
+    
+    discount = coupon.calculate_discount(order_value)
+    
+    return jsonify({
+        'valid': True,
+        'discount': discount,
+        'discount_type': coupon.discount_type,
+        'discount_value': coupon.discount_value,
+        'message': f'Giảm {discount:,.0f}đ'
+    })
+
+
+@app.route("/api/coupon/apply", methods=['POST'])
+@login_required
+def apply_coupon():
+    """Apply coupon to order"""
+    data = request.get_json()
+    code = data.get('code', '').strip().upper()
+    booking_id = data.get('booking_id')
+    
+    coupon = Coupon.query.filter_by(code=code).first()
+    
+    if not coupon or not coupon.is_valid():
+        return jsonify({'success': False, 'message': 'Mã giảm giá không hợp lệ'}), 400
+    
+    if booking_id:
+        booking = Booking.query.get(booking_id)
+        if booking:
+            # Tính lại giá với coupon
+            discount = coupon.calculate_discount(booking.total_price)
+            booking.discount = discount
+            booking.coupon_code = code
+            coupon.used_count += 1
+            db.session.commit()
+            
+            return jsonify({
+                'success': True,
+                'discount': discount,
+                'new_total': booking.total_price - discount
+            })
+    
+    return jsonify({'success': False, 'message': 'Không tìm thấy đơn hàng'}), 400
+
+
+@app.route("/admin/coupons")
+@login_required
+@admin_required
+def admin_coupons():
+    """Admin: Quản lý coupon"""
+    coupons = Coupon.query.order_by(Coupon.created_at.desc()).all()
+    return render_template('Admin.html', active_view='coupons', coupons=coupons)
+
+
+@app.route("/admin/coupons/create", methods=['POST'])
+@login_required
+@admin_required
+def create_coupon():
+    """Admin: Tạo coupon mới"""
+    data = request.form
+    
+    try:
+        coupon = Coupon(
+            code=data.get('code', '').strip().upper(),
+            description=data.get('description'),
+            discount_type=data.get('discount_type'),
+            discount_value=float(data.get('discount_value')),
+            min_order_value=float(data.get('min_order_value', 0)),
+            max_uses=int(data.get('max_uses')) if data.get('max_uses') else None,
+            valid_until=datetime.strptime(data.get('valid_until'), '%Y-%m-%d'),
+            created_by=current_user.id
+        )
+        db.session.add(coupon)
+        db.session.commit()
+        flash('Tạo mã giảm giá thành công!', 'success')
+    except Exception as e:
+        flash(f'Lỗi: {str(e)}', 'danger')
+    
+    return redirect(url_for('admin_coupons'))
+
+
+@app.route("/admin/coupons/<int:coupon_id>/toggle", methods=['POST'])
+@login_required
+@admin_required
+def toggle_coupon(coupon_id):
+    """Admin: Bật/tắt coupon"""
+    coupon = Coupon.query.get(coupon_id)
+    if coupon:
+        coupon.is_active = not coupon.is_active
+        db.session.commit()
+    return redirect(url_for('admin_coupons'))
+
+
+@app.route("/admin/coupons/<int:coupon_id>/delete", methods=['POST'])
+@login_required
+@admin_required
+def delete_coupon(coupon_id):
+    """Admin: Xóa coupon"""
+    coupon = Coupon.query.get(coupon_id)
+    if coupon:
+        db.session.delete(coupon)
+        db.session.commit()
+    return redirect(url_for('admin_coupons'))
+
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)

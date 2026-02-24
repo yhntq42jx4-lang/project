@@ -3,530 +3,448 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Profile - FlavorVerse</title>
+    <title>Hồ sơ cá nhân • NailBeauty</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background: #fdf5f8; color: #333; }
 
-        body {
-            font-family: 'Arial', sans-serif;
-            background-color: #f8f9fa;
-            color: #333;
-        }
+        /* Floating notification removed */
 
-        /* Header Styles */
-        header {
-            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
-            color: white;
-            padding: 1rem 2rem;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-
-        .navbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .logo {
-            font-size: 1.8rem;
-            font-weight: bold;
-        }
-
-        .nav-links {
-            display: flex;
-            gap: 2rem;
-            list-style: none;
-        }
-
-        .nav-links a {
-            color: white;
-            text-decoration: none;
-            font-weight: 500;
-            transition: opacity 0.3s;
-        }
-
-        .nav-links a:hover {
-            opacity: 0.8;
-        }
-
-        /* Profile Container */
-        .profile-container {
-            max-width: 1200px;
-            margin: 2rem auto;
-            padding: 0 2rem;
-        }
-
+        /* Profile Header */
         .profile-header {
-            background: white;
-            border-radius: 15px;
-            padding: 2rem;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-            margin-bottom: 2rem;
+            background: linear-gradient(135deg, #fce4ec, #f8bbd0);
+            padding: 40px 20px;
             text-align: center;
+            position: relative;
+        }
+
+        .cover-photo {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 200px;
+            background: url('/static/img/Japanese Beauty Standards A Complete Guide.jpeg') center/cover;
         }
 
         .profile-avatar {
             width: 120px;
             height: 120px;
             border-radius: 50%;
-            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
-            margin: 0 auto 1rem;
+            background: white;
+            margin: 60px auto 20px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 2.5rem;
-            color: white;
+            font-size: 3rem;
+            color: #ec407a;
             font-weight: bold;
+            box-shadow: 0 8px 30px rgba(236, 64, 122, 0.2);
+            border: 4px solid white;
+            position: relative;
+            z-index: 1;
+            overflow: hidden;
+        }
+
+        .profile-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .avatar-upload-btn {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(236, 64, 122, 0.9);
+            color: white;
+            padding: 6px;
+            font-size: 11px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .avatar-upload-btn:hover {
+            background: #d81b60;
+        }
+
+        .avatar-upload-input {
+            display: none;
         }
 
         .profile-name {
             font-size: 2rem;
+            font-weight: 700;
             color: #333;
-            margin-bottom: 0.5rem;
+            margin-bottom: 5px;
+            position: relative;
+            z-index: 1;
         }
 
-        .profile-stats {
-            display: flex;
-            justify-content: center;
-            gap: 3rem;
-            margin-top: 1.5rem;
+        .profile-email {
+            color: #666;
+            font-size: 1rem;
+            position: relative;
+            z-index: 1;
         }
 
-        .stat-item {
+        /* Container */
+        .profile-container {
+            max-width: 1000px;
+            margin: -30px auto 40px;
+            padding: 0 20px;
+            position: relative;
+            z-index: 2;
+        }
+
+        /* Stats Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            border-radius: 16px;
+            padding: 25px;
             text-align: center;
+            box-shadow: 0 4px 20px rgba(236, 64, 122, 0.1);
+            transition: transform 0.3s;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .stat-icon {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: #fce4ec;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 15px;
+            font-size: 1.5rem;
+            color: #ec407a;
         }
 
         .stat-number {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: #ee5a24;
+            font-size: 2rem;
+            font-weight: 700;
+            color: #ec407a;
         }
 
         .stat-label {
             color: #666;
             font-size: 0.9rem;
+            margin-top: 5px;
         }
 
-        /* Tabs Navigation */
-        .tabs {
-            display: flex;
+        /* Revenue Section */
+        .revenue-section {
             background: white;
-            border-radius: 10px;
-            padding: 0.5rem;
-            margin-bottom: 2rem;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            border-radius: 16px;
+            padding: 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 4px 20px rgba(236, 64, 122, 0.1);
         }
 
-        .tab {
-            flex: 1;
-            text-align: center;
-            padding: 1rem;
-            cursor: pointer;
-            border-radius: 8px;
-            transition: all 0.3s;
-            font-weight: 500;
-        }
-
-        .tab.active {
-            background: #ee5a24;
-            color: white;
-        }
-
-        .tab:hover:not(.active) {
-            background: #f8f9fa;
-        }
-
-        /* Recipes Grid */
-        .tab-content {
-            display: none;
-        }
-
-        .tab-content.active {
-            display: block;
-        }
-
-        .recipes-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-            gap: 2rem;
-            margin-top: 1rem;
-        }
-
-        .recipe-card {
-            background: white;
-            border-radius: 15px;
-            overflow: hidden;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-            transition: transform 0.3s, box-shadow 0.3s;
-            cursor: pointer;
-        }
-
-        .recipe-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
-        }
-
-        .recipe-image {
-            width: 100%;
-            height: 200px;
-            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            font-size: 1.2rem;
-            font-weight: bold;
-        }
-
-        .recipe-info {
-            padding: 1.5rem;
-        }
-
-        .recipe-title {
+        .section-title {
             font-size: 1.3rem;
-            font-weight: bold;
-            margin-bottom: 0.5rem;
+            font-weight: 600;
             color: #333;
-        }
-
-        .recipe-meta {
+            margin-bottom: 20px;
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            margin-bottom: 1rem;
+            gap: 10px;
         }
 
-        .recipe-country {
-            background: #e9ecef;
-            padding: 0.3rem 0.8rem;
-            border-radius: 20px;
-            font-size: 0.8rem;
+        .section-title i {
+            color: #ec407a;
+        }
+
+        .revenue-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+        }
+
+        .revenue-card {
+            background: #fce4ec;
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .revenue-card.highlight {
+            background: linear-gradient(135deg, #ec407a, #d81b60);
+            color: white;
+        }
+
+        .revenue-card.highlight .revenue-label {
+            color: rgba(255,255,255,0.9);
+        }
+
+        .revenue-amount {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #ec407a;
+            margin-bottom: 5px;
+        }
+
+        .revenue-card.highlight .revenue-amount {
+            color: white;
+        }
+
+        .revenue-label {
+            color: #666;
+            font-size: 0.85rem;
+        }
+
+        /* Bookings Section */
+        .bookings-section {
+            background: white;
+            border-radius: 16px;
+            padding: 30px;
+            box-shadow: 0 4px 20px rgba(236, 64, 122, 0.1);
+        }
+
+        .booking-list {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .booking-item {
+            display: flex;
+            align-items: center;
+            padding: 15px;
+            background: #fdf5f8;
+            border-radius: 12px;
+            transition: all 0.3s;
+        }
+
+        .booking-item:hover {
+            background: #fce4ec;
+            transform: translateX(5px);
+        }
+
+        .booking-img {
+            width: 60px;
+            height: 60px;
+            border-radius: 10px;
+            object-fit: cover;
+            margin-right: 15px;
+        }
+
+        .booking-info {
+            flex: 1;
+        }
+
+        .booking-title {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 3px;
+        }
+
+        .booking-date {
+            font-size: 0.85rem;
             color: #666;
         }
 
-        .recipe-difficulty {
-            font-size: 0.9rem;
-            font-weight: 500;
+        .booking-price {
+            font-weight: 600;
+            color: #ec407a;
+            font-size: 1.1rem;
+            margin-right: 15px;
         }
 
-        .difficulty-easy { color: #28a745; }
-        .difficulty-medium { color: #ffc107; }
-        .difficulty-hard { color: #dc3545; }
-
-        .recipe-actions {
-            display: flex;
-            gap: 0.5rem;
+        .booking-status {
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
         }
 
-        .btn {
-            padding: 0.5rem 1rem;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: all 0.3s;
-            flex: 1;
-            text-align: center;
+        .status-paid {
+            background: #c8e6c9;
+            color: #2e7d32;
         }
 
-        .btn-view {
-            background: #007bff;
-            color: white;
-        }
-
-        .btn-view:hover {
-            background: #0056b3;
-        }
-
-        .btn-unsave {
-            background: #dc3545;
-            color: white;
-        }
-
-        .btn-unsave:hover {
-            background: #c82333;
+        .status-pending {
+            background: #fff3e0;
+            color: #ef6c00;
         }
 
         .empty-state {
             text-align: center;
-            padding: 3rem;
+            padding: 40px;
             color: #666;
-            background: white;
-            border-radius: 15px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
         }
 
         .empty-state i {
             font-size: 3rem;
-            margin-bottom: 1rem;
+            margin-bottom: 15px;
+            color: #ec407a;
             opacity: 0.5;
+        }
+
+        .btn-primary {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #ec407a, #d81b60);
+            color: white;
+            text-decoration: none;
+            border-radius: 25px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(236, 64, 122, 0.3);
+        }
+
+        /* Footer */
+        .footer {
+            background: linear-gradient(135deg, #fce4ec, #f8bbd0);
+            padding: 30px;
+            text-align: center;
         }
     </style>
 </head>
 <body>
-    <header>
-        <nav class="navbar">
-            <div class="logo">FlavorVerse</div>
-            <ul class="nav-links">
-                <li><a href="{{ url_for('index') }}">Home</a></li>
-                <li><a href="{{ url_for('allrecipes') }}">All Recipes</a></li>
-                <li><a href="{{ url_for('create_recipe_page') }}">Create Recipe</a></li>
-                <li><a href="{{ url_for('userprofile') }}" style="opacity: 0.8;">My Profile</a></li>
-                <li><a href="#" onclick="logout()">Logout</a></li>
-            </ul>
-        </nav>
-    </header>
+    <!-- Notifications UI removed per request -->
+    {% include 'partials/sticky_nav.html' %}
 
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages() %}
+    {% if messages %}
+    <div style="position: fixed; top: 80px; right: 20px; z-index: 1000; background: linear-gradient(135deg, #ec407a, #d81b60); color: white; padding: 12px 24px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
+        {% for message in messages %}
+        <div><i class="fas fa-check-circle"></i> {{ message }}</div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Profile Header -->
+    <div class="profile-header">
+        <div class="cover-photo"></div>
+        <form id="avatarForm" method="POST" action="{{ url_for('update_profile_picture') }}" enctype="multipart/form-data" style="display: contents;">
+        <div class="profile-avatar">
+            {% if user.profile_picture %}
+                <img src="{{ user.profile_picture }}" alt="{{ user.username }}">
+            {% else %}
+                {{ user.username[:2]|upper }}
+            {% endif %}
+            <label for="avatarInput" class="avatar-upload-btn">
+                <i class="fas fa-camera"></i> Đổi ảnh
+            </label>
+            <input type="file" id="avatarInput" name="profile_picture_file" class="avatar-upload-input" accept="image/*" onchange="document.getElementById('avatarForm').submit();">
+        </div>
+        </form>
+        <h1 class="profile-name">{{ user.username }}</h1>
+        <p class="profile-email">{{ user.email }}</p>
+    </div>
+
+    <!-- Container -->
     <div class="profile-container">
-        <div class="profile-header">
-            <div class="profile-avatar" id="userAvatar">NV</div>
-            <h1 class="profile-name" id="userName">Nguyen Van</h1>
-            <p>Food enthusiast & Home cook</p>
-            <div class="profile-stats">
-                <div class="stat-item">
-                    <div class="stat-number" id="createdCount">0</div>
-                    <div class="stat-label">Recipes Created</div>
+        <!-- Stats -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-spa"></i>
                 </div>
-                <div class="stat-item">
-                    <div class="stat-number" id="savedCount">0</div>
-                    <div class="stat-label">Recipes Saved</div>
+                <div class="stat-number">{{ total_combos }}</div>
+                <div class="stat-label">Combo đã tạo</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-calendar-check"></i>
+                </div>
+                <div class="stat-number">{{ total_bookings }}</div>
+                <div class="stat-label">Lịch đặt</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">
+                    <i class="fas fa-star"></i>
+        </div>
+                <div class="stat-number">{{ "{:,.0f}".format(total_revenue|default(0)) }}</div>
+                <div class="stat-label">Doanh thu (VNĐ)</div>
+            </div>
+        </div>
+
+        <!-- Revenue -->
+        <div class="revenue-section">
+            <h2 class="section-title">
+                <i class="fas fa-wallet"></i>
+                Thống kê doanh thu
+            </h2>
+            <div class="revenue-grid">
+                <div class="revenue-card highlight">
+                    <div class="revenue-amount">{{ "{:,.0f}".format(total_revenue|default(0)) }}</div>
+                    <div class="revenue-label">Tổng doanh thu</div>
+                </div>
+                <div class="revenue-card">
+                    <div class="revenue-amount">{{ "{:,.0f}".format(total_platform_fee|default(0)) }}</div>
+                    <div class="revenue-label">Phí sàn (10%)</div>
+                </div>
+                <div class="revenue-card">
+                    <div class="revenue-amount">{{ "{:,.0f}".format((total_revenue|default(0) - total_platform_fee|default(0))) }}</div>
+                    <div class="revenue-label">Thu nhập thực</div>
                 </div>
             </div>
         </div>
 
-        <div class="tabs">
-            <div class="tab active" onclick="switchTab('created')">My Recipes</div>
-            <div class="tab" onclick="switchTab('saved')">Saved Recipes</div>
-        </div>
-
-        <div id="createdRecipes" class="tab-content active">
-            <div class="recipes-grid" id="createdRecipesGrid">
-                <!-- Created recipes will be loaded here -->
+        <!-- Recent Bookings -->
+        <div class="bookings-section">
+            <h2 class="section-title">
+                <i class="fas fa-history"></i>
+                Lịch đặt gần đây
+            </h2>
+            {% if recent_bookings %}
+            <div class="booking-list">
+                {% for booking in recent_bookings %}
+                <div class="booking-item">
+                    <img src="{{ booking.combo.image_url or 'https://images.unsplash.com/photo-1604654894610-df63bc536371?w=100' }}" alt="{{ booking.combo.title }}" class="booking-img">
+                    <div class="booking-info">
+                        <div class="booking-title">{{ booking.combo.title }}</div>
+                        <div class="booking-date">
+                            <i class="far fa-calendar"></i>
+                            {{ booking.booking_date.strftime('%d/%m/%Y %H:%M') }}
+                        </div>
+                    </div>
+                    <div class="booking-price">{{ "{:,.0f}đ".format(booking.total_price) }}</div>
+                    <span class="booking-status {% if booking.payment_status == 'paid' %}status-paid{% else %}status-pending{% endif %}">
+                        {{ 'Đã thanh toán' if booking.payment_status == 'paid' else 'Chờ thanh toán' }}
+                    </span>
+                </div>
+                {% endfor %}
             </div>
-        </div>
-
-        <div id="savedRecipes" class="tab-content">
-            <div class="recipes-grid" id="savedRecipesGrid">
-                <!-- Saved recipes will be loaded here -->
+            {% else %}
+            <div class="empty-state">
+                <i class="far fa-calendar-times"></i>
+                <h3>Chưa có lịch đặt nào</h3>
+                <p>Hãy đặt lịch để trải nghiệm dịch vụ!</p>
+                <a href="{{ url_for('allcombos') }}" class="btn-primary">Xem combo ngay</a>
             </div>
+            {% endif %}
         </div>
     </div>
 
-    <script>
-        // URL variables
-        const createRecipeUrl = "{{ url_for('create_recipe_page') }}";
-        const allRecipesUrl = "{{ url_for('allrecipes') }}";
+    <!-- Footer -->
+    <footer class="footer">
+        <div style="color: #666; font-size: 13px;">© 2025 NailBeauty. Tất cả các quyền.</div>
+    </footer>
 
-        // Dữ liệu mẫu để test
-        const sampleRecipes = [
-            {
-                id: 1,
-                name: "Bún bò Huế",
-                country: "vietnamese",
-                difficulty: "medium",
-                description: "Món bún bò Huế nổi tiếng với hương vị đậm đà",
-                ingredients: ["Bún", "Thịt bò", "Giò heo", "Sả", "Ớt"],
-                steps: ["Bước 1: Chuẩn bị nguyên liệu", "Bước 2: Nấu nước dùng", "Bước 3: Trình bày"],
-                image: "bun-bo-hue.jpg",
-                tags: ["spicy", "soup", "vietnamese"]
-            },
-            {
-                id: 2,
-                name: "Phở Hà Nội",
-                country: "vietnamese", 
-                difficulty: "hard",
-                description: "Phở truyền thống Hà Nội",
-                ingredients: ["Bánh phở", "Thịt bò", "Hành tây", "Gừng", "Quế"],
-                steps: ["Bước 1: Nấu nước dùng", "Bước 2: Thái thịt", "Bước 3: Trình bày"],
-                image: "pho-ha-noi.jpg",
-                tags: ["noodles", "soup", "vietnamese"]
-            }
-        ];
-
-        // Load data từ localStorage
-        function loadUserData() {
-            // Lấy recipes đã tạo
-            let createdRecipes = JSON.parse(localStorage.getItem('userRecipes')) || [];
-            
-            // Lấy recipes đã lưu
-            let savedRecipes = JSON.parse(localStorage.getItem('savedRecipes')) || [];
-            
-            // Nếu chưa có data, dùng sample data
-            if (createdRecipes.length === 0 && savedRecipes.length === 0) {
-                createdRecipes = sampleRecipes;
-                localStorage.setItem('userRecipes', JSON.stringify(createdRecipes));
-            }
-
-            // Cập nhật hiển thị
-            updateProfileDisplay(createdRecipes, savedRecipes);
-        }
-
-        function updateProfileDisplay(createdRecipes, savedRecipes) {
-            // Update user info
-            document.getElementById('createdCount').textContent = createdRecipes.length;
-            document.getElementById('savedCount').textContent = savedRecipes.length;
-
-            // Display created recipes
-            displayRecipes('createdRecipesGrid', createdRecipes, 'created');
-            
-            // Display saved recipes
-            displayRecipes('savedRecipesGrid', savedRecipes, 'saved');
-        }
-
-        function displayRecipes(containerId, recipes, type) {
-            const container = document.getElementById(containerId);
-            
-            if (!recipes || recipes.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div>${type === 'created' ? '📝' : '❤️'}</div>
-                        <h3>No recipes found</h3>
-                        <p>${type === 'created' ? 'Create your first recipe to get started!' : 'Save some recipes to see them here!'}</p>
-                        ${type === 'created' ?
-                            '<a href="' + createRecipeUrl + '" style="display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #ee5a24; color: white; text-decoration: none; border-radius: 5px;">Create Recipe</a>' :
-                            '<a href="' + allRecipesUrl + '" style="display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #ee5a24; color: white; text-decoration: none; border-radius: 5px;">Browse Recipes</a>'
-                        }
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = recipes.map(recipe => `
-                <div class="recipe-card">
-                    <div class="recipe-image">
-                        ${recipe.name}
-                    </div>
-                    <div class="recipe-info">
-                        <h3 class="recipe-title">${recipe.name}</h3>
-                        <div class="recipe-meta">
-                            <span class="recipe-country">${getCountryName(recipe.country)}</span>
-                            <span class="recipe-difficulty ${getDifficultyClass(recipe.difficulty)}">
-                                ${getDifficultyText(recipe.difficulty)}
-                            </span>
-                        </div>
-                        <p style="color: #666; margin-bottom: 1rem; font-size: 0.9rem;">${recipe.description || 'Món ăn ngon truyền thống'}</p>
-                        <div class="recipe-actions">
-                            <button class="btn btn-view" onclick="viewRecipe(${recipe.id})">
-                                View Recipe
-                            </button>
-                            ${type === 'saved' ? `
-                                <button class="btn btn-unsave" onclick="unsaveRecipe(${recipe.id})">
-                                    Unsave
-                                </button>
-                            ` : ''}
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        function getCountryName(countryCode) {
-            const countries = {
-                'vietnamese': 'Vietnamese',
-                'thai': 'Thai',
-                'japanese': 'Japanese',
-                'korean': 'Korean',
-                'chinese': 'Chinese'
-            };
-            return countries[countryCode] || 'Vietnamese';
-        }
-
-        function getDifficultyClass(difficulty) {
-            const classes = {
-                'easy': 'difficulty-easy',
-                'medium': 'difficulty-medium',
-                'hard': 'difficulty-hard'
-            };
-            return classes[difficulty?.toLowerCase()] || 'difficulty-medium';
-        }
-
-        function getDifficultyText(difficulty) {
-            const texts = {
-                'easy': 'Dễ',
-                'medium': 'Trung bình', 
-                'hard': 'Khó'
-            };
-            return texts[difficulty?.toLowerCase()] || 'Trung bình';
-        }
-
-        function switchTab(tabName) {
-            // Update tabs
-            document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-            
-            event.target.classList.add('active');
-            document.getElementById(tabName + 'Recipes').classList.add('active');
-        }
-
-        function viewRecipe(recipeId) {
-            // Lưu recipeId để xem chi tiết
-            localStorage.setItem('currentRecipeId', recipeId);
-            // Redirect đến trang chi tiết recipe
-            window.location.href = `recipe-detail.html?id=${recipeId}`;
-        }
-
-        function unsaveRecipe(recipeId) {
-            let savedRecipes = JSON.parse(localStorage.getItem('savedRecipes')) || [];
-            savedRecipes = savedRecipes.filter(recipe => recipe.id !== recipeId);
-            localStorage.setItem('savedRecipes', JSON.stringify(savedRecipes));
-            
-            // Reload để cập nhật hiển thị
-            loadUserData();
-            alert('Đã bỏ lưu công thức!');
-        }
-
-        function logout() {
-            if (confirm('Bạn có chắc muốn đăng xuất?')) {
-                localStorage.removeItem('currentUser');
-                window.location.href = 'index.html';
-            }
-        }
-
-        // Thêm hàm để lưu recipe (dùng cho các trang khác)
-        function saveRecipe(recipe) {
-            let savedRecipes = JSON.parse(localStorage.getItem('savedRecipes')) || [];
-            
-            // Check if recipe already saved
-            const alreadySaved = savedRecipes.some(saved => saved.id === recipe.id);
-            
-            if (!alreadySaved) {
-                savedRecipes.push(recipe);
-                localStorage.setItem('savedRecipes', JSON.stringify(savedRecipes));
-                alert('Đã lưu công thức vào profile!');
-                return true;
-            } else {
-                alert('Công thức đã được lưu trước đó!');
-                return false;
-            }
-        }
-
-        // Thêm hàm tạo recipe mới
-        function createNewRecipe(recipeData) {
-            let userRecipes = JSON.parse(localStorage.getItem('userRecipes')) || [];
-            
-            // Generate unique ID
-            const newId = Date.now();
-            const newRecipe = {
-                id: newId,
-                ...recipeData,
-                createdAt: new Date().toISOString()
-            };
-            
-            userRecipes.push(newRecipe);
-            localStorage.setItem('userRecipes', JSON.stringify(userRecipes));
-            
-            alert('Tạo công thức thành công!');
-            return newRecipe;
-        }
-
-        // Khởi tạo khi trang load
-        document.addEventListener('DOMContentLoaded', function() {
-            loadUserData();
-        });
-    </script>
 </body>
 </html>
